@@ -1,13 +1,15 @@
 # Ember for desktop
 
 Ember's app for Mac, Windows and Linux. It opens each Ember server's own web app in windows of its own,
-so an Ember lives in the Dock or taskbar, with menus, huddles, notifications and a count of what's
+so an Ember lives in the Dock or taskbar, with menus, hangs, notifications and a count of what's
 unread, wherever the server is hosted. The
 app holds no Ember of its own: each server serves its pages as it does to a browser, so the app shows
 each server as up to date as the server is.
 
-**It isn't released yet.** Once NYLLON LLC sets them up, its Mac app is downloaded, signed and
-notarized, from Ember's downloads, and updates itself from there ([Publishing the Mac app](#publishing-the-mac-app)).
+**It's in beta.** Its Mac app is downloaded, signed and notarized, from Ember's downloads, and updates
+itself from there ([Publishing the Mac app](#publishing-the-mac-app)). Every version before its full
+release, 1.0.0, calls itself a beta, as "Ember 0.1.0 beta", in its About window and as it updates, while
+its number stays plain, so that the betas and the full release are offered by the same feed.
 Windows' and Linux's aren't signed yet, so there's no download of them, and the builds GitHub Actions
 makes of them are for trying a change. None is released on this repository's Releases page, which is
 Ember's ([Releasing](../../docs/development.md#releasing)).
@@ -24,6 +26,10 @@ removes the one in front, which forgets its address and your sign-in there.
   the app names the server, with **Sign into a different server**, which asks for another server's
   address, as **Add Server…** does. The app draws it itself, so it shows whatever version of Ember the
   server runs, in the server's colors.
+- On a Mac, the server's pages reach the top of its window, with the window's buttons in Ember's top
+  bar, as Slack's are, so the workspace's theme colors the whole window, its sign-in page included. A
+  page that doesn't draw the window's title bar itself, such as a sign-in the window passes through, or
+  any page of a server running Ember 0.8.0 beta 7 or older, gets one the app draws.
 - Each server keeps its sign-in, storage and permissions apart from every other server's, as a browser
   profile would.
 - Closing a server's window puts it out of sight, still running, so its notifications keep coming until
@@ -46,7 +52,7 @@ removes the one in front, which forgets its address and your sign-in there.
   Memberful's members a code itself asks for it on its own sign-in page, with no link to follow, so
   signing in stays on the server. A server that moves to its custom domain is followed there. A page of
   the server that opens in a new tab opens in a window of its own, which is the server's too.
-- The server's own pages may use the camera, microphone and speakers for huddles, notifications, the
+- The server's own pages may use the camera, microphone and speakers for hangs, notifications, the
   clipboard, full screen and keeping the screen awake, and nothing else. On a Mac, macOS asks once whether Ember
   may use the camera and microphone, and the app says where in System Settings to allow them if not.
 - Downloads ask where to save, starting in your Downloads folder.
@@ -58,7 +64,23 @@ removes the one in front, which forgets its address and your sign-in there.
   as you click the notification that says it's ready. **Check for Updates…** in the Ember menu looks
   now, and turns into **Restart to Update** once a version is ready. Other builds are updated by hand.
 
-Not yet: sharing a screen in a huddle, and links that open the app.
+Not yet: sharing a screen in a hang, and links that open the app.
+
+## Error reports
+
+The Mac app from Ember's downloads sends NYLLON LLC reports of what goes wrong in it, through PostHog, so
+that it can be fixed: errors the app doesn't catch, crashes of the processes that show pages, and pages
+and updates that fail to load, each with the app's version, the system's and the error's stack within
+the app. A report says what went wrong, never where: no server's address, page, email address, IP
+address or message goes with it, nor the name of your home folder, and each copy of the app is known
+only by a random id of its own. Errors in a server's own pages aren't reported, as those are the
+server's. **Help → Send Error Reports** turns them off, and on again. No other build sends any.
+
+To give the app the PostHog project to send them to, add its **Project API key**, which starts `phc_`
+and is public, as the variable `POSTHOG_KEY` in the `desktop-signing` environment
+([Signing the Mac app](#signing-the-mac-app)). The app sends to PostHog's US cloud. Each Mac app signed
+from then on sends reports, `$exception` events whose `source` says where they came from, which
+PostHog's **Error tracking** lists.
 
 ## Opening a build that isn't signed
 
@@ -72,8 +94,10 @@ internet does. No other build is signed, so each system warns before it opens on
   when macOS asks again, with your password if it asks for it, and Ember opens, as it does from then on.
   Since macOS 15, Control-clicking Ember and choosing **Open** no longer gets past the warning. Or run
   `xattr -dr com.apple.quarantine /Applications/Ember.app` in Terminal, then open Ember, which also works
-  when macOS says Ember is damaged. An unsigned build keeps your sign-ins unencrypted on your Mac, since
-  macOS would ask for your keychain's password as each new one starts; signed builds encrypt them.
+  when macOS says Ember is damaged. An ad hoc build encrypts your sign-ins too, though macOS may ask for
+  your keychain's password when each new build starts because each build has a new identity.
+  If you used an older ad hoc build, sign out of each Ember site, replace the app, and sign in again
+  to start a fresh session.
 - **Windows:** run the installer, and when SmartScreen says it protected your PC, choose **More info**,
   then **Run anyway**.
 - **Linux:** make the `.AppImage` runnable (`chmod +x Ember-*.AppImage`) and run it, or install the
@@ -91,11 +115,12 @@ pnpm typecheck
 pnpm test             # the unit tests beside the code (src/*.test.ts)
 pnpm test:app         # starts the built app with Playwright and drives it (test/)
 pnpm package          # packages it for the system you're on, into release/
-pnpm check:mac        # on a Mac, checks the package starts and its signature holds; --signed, that it's notarized
+pnpm check:mac        # checks startup, cookie encryption and signatures on a Mac, plus notarization with --signed
 ```
 
-On a Mac without a Developer ID certificate, package it as CI does for a pull request, signed ad hoc
-with sign-ins unencrypted: `pnpm package -c.mac.identity=- -c.mac.hardenedRuntime=false -c.electronFuses.enableCookieEncryption=false`.
+On a Mac without a Developer ID certificate, package it as CI does for a pull request, signed ad hoc:
+`pnpm package -c.mac.identity=- -c.mac.hardenedRuntime=false`. Sign-ins stay encrypted, so macOS may
+ask for the keychain's password when each ad hoc build starts because each build has a new identity.
 Packaging on a Mac needs Xcode 26 or later, whose `actool` compiles the app's Icon Composer icon,
 `build/icon.icon`: where another Xcode is selected, point `DEVELOPER_DIR` at Xcode 26's
 `Contents/Developer`, as CI does.
@@ -123,8 +148,9 @@ many conversations are unread, through `preload/site.cts` and `site-bridge.ts`, 
 pages (`server-bar.ts`); `site-notifications.ts` shows the notifications, `app-badge.ts`
 counts the unread on the app's icon (drawn by `badge-image.ts` on Windows), `tray.ts` keeps the
 tray's icon, `app-icon.ts` gives the windows the app's icon in the system's appearance on Windows
-and Linux, and `app-updates.ts` keeps the app up to date where it was packaged with a feed to update
-from, as the Mac app published to Ember's downloads is. Electron's security checklist holds throughout: every window is sandboxed with context
+and Linux, `app-updates.ts` keeps the app up to date where it was packaged with a feed to update
+from, as the Mac app published to Ember's downloads is, and `error-reports.ts` sends error reports where it was
+packaged with a PostHog project's key ([Error reports](#error-reports)). Electron's security checklist holds throughout: every window is sandboxed with context
 isolation and no Node, and only two kinds of page have a preload: Add Site's, which exposes one
 function, and the sites' windows', whose bridge, and the server bar's button, the app heeds only from
 the site's own pages, and the button only as someone clicks it.

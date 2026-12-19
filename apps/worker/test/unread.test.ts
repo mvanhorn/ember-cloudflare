@@ -3,8 +3,9 @@ import { MENTION_CONTENT_TYPE, mentionSgid } from "@ember/richtext";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BEFORE_JOINED, MESSAGE_GONE, THREAD_ONLY_UNREAD } from "../src/chat-room";
-import { Huddle } from "../src/huddles/room";
+import { Hang } from "../src/hangs/room";
 import { LOG_UNREAD, RoomLog, UNDELIVERED_EVENTS, type RoomEvent } from "../src/room-log";
+import { VIEWING_TTL_MS } from "../src/viewing";
 import { COUNT_MENTIONS, COUNT_ROOM_MENTION, MARK_READ, MARK_UNREAD, MARK_UNREAD_FROM } from "../src/workspace-store";
 import {
   api,
@@ -75,6 +76,12 @@ async function sidebarOf(session: Session, room: RoomId, etag?: string) {
 }
 
 const alarmOf = (room: RoomId) => runInDurableObject(roomStub(room), (_room, state: DurableObjectState) => state.storage.getAlarm());
+
+/** Has room `room` have last heard from each of `session`'s sockets there `ms` ago, as from a phone that froze the page. */
+const unheardFor = (room: RoomId, session: Session, ms: number) =>
+  runInDurableObject(roomStub(room), (_room, state: DurableObjectState) => {
+    for (const socket of state.getWebSockets(session.user.id)) socket.serializeAttachment({ ...(socket.deserializeAttachment() as object), heardAt: Date.now() - ms });
+  });
 
 beforeEach(freshDeploy);
 
@@ -154,6 +161,29 @@ describe("Unread rooms", () => {
     await settle(lin);
     await post(ada, "and again");
     expect(await heard(tab, room)).toEqual([unread(room)]);
+  });
+
+  it("marks a room for someone whose shown tab has gone unheard, as a phone put away does, until that tab says it was away and is shown again", async () => {
+    const room = await freshRoom("put-away");
+    const ada = await connect(room, "Ada", { visible: true });
+    const lin = await connect(room, "Lin", { visible: true });
+    const tab = await openWorkspaceSocket(lin.session);
+    await settle(ada, lin);
+    await delivered(room);
+
+    // Her phone froze the page before it could say it was hidden, and its pings stopped.
+    await unheardFor(room, lin.session, VIEWING_TTL_MS + 1);
+    await post(ada, "while your phone was in your pocket");
+    expect(await heard(tab, room)).toEqual([unread(room)]);
+
+    // Back on the same socket, nothing reads the room by itself: the tab has to say so.
+    await settle(lin);
+    expect(await marked(room)).toContain("Lin");
+    lin.send({ type: "presence.visible", visible: false });
+    lin.send({ type: "presence.visible", visible: true });
+    await settle(lin);
+    expect(await heard(tab, room)).toEqual([read(room)]);
+    expect(await marked(room)).not.toContain("Lin");
   });
 
   it("logs no read for someone who has read the room since its latest message, which would change nothing", async () => {
@@ -753,10 +783,10 @@ describe("Mark unread from a message", () => {
     });
     grace.send({ type: "room.unread", messageId: first.id });
     await vi.waitFor(() => expect(holding).toBe(true), { interval: 2, timeout: 60_000 });
-    // The room asks whether a frame's socket is the huddle's, then queues the frame without waiting on
+    // The room asks whether a frame's socket is the hang's, then queues the frame without waiting on
     // anything, so the message is in line once that's been asked. Nothing else reaches the room meanwhile.
     let asked = false;
-    vi.spyOn(Huddle.prototype, "has").mockImplementation(function (this: Huddle, ws) {
+    vi.spyOn(Hang.prototype, "has").mockImplementation(function (this: Hang, ws) {
       asked = true;
       return (ws.deserializeAttachment() as { huddle?: boolean } | null)?.huddle === true;
     });
