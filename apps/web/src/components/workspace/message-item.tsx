@@ -4,7 +4,7 @@ import { isAllEmoji } from "@ember/richtext/dom";
 import { NavArrowRight } from "@/components/icons/iconoir";
 import { PageLink } from "@/components/page-link";
 import { useAccount } from "@/hooks/use-account";
-import { BlockingContext } from "@/hooks/use-blocking";
+import { BLOCKED_MESSAGE, BlockingContext } from "@/hooks/use-blocking";
 import { ReportingContext } from "@/hooks/use-reporting";
 import { PeopleContext } from "@/hooks/use-directory";
 import { useHold } from "@/hooks/use-hold";
@@ -206,8 +206,7 @@ function DeletedMessage(place: StandInProps) {
   );
 }
 
-/** What a message from someone you've blocked collapses to. */
-export const BLOCKED_MESSAGE = "Message from someone you blocked";
+export { BLOCKED_MESSAGE };
 
 /**
  * A message from someone you've blocked, collapsed, as Discord collapses them, to a button that shows it,

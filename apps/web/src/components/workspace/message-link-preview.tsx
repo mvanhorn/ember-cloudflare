@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { MessagePreview, RoomId } from "@ember/protocol";
 import { PageLink } from "@/components/page-link";
+import { BLOCKED_MESSAGE, BlockingContext } from "@/hooks/use-blocking";
 import { PeopleContext } from "@/hooks/use-directory";
 import { useNearView } from "@/hooks/use-near-view";
 import { permalinkOf } from "@/hooks/use-route";
@@ -72,19 +73,27 @@ function readPreview(roomId: RoomId, messageId: string): Promise<MessagePreview 
   return reading;
 }
 
+const CARD =
+  "mt-2 flex w-[min(100%,520px)] max-w-full gap-2 rounded-lg border border-message-border border-s-4 border-s-message-muted bg-background px-2 py-1.5";
+
 /**
  * A message quoted under a link to it, as Slack unfurls one: who wrote it, the room, when and the start
  * of what it says. The whole card opens the message. Nothing shows until it's read, nor when the reader
- * can't see it. It's read once it comes within 200px of the timeline's view, as a file's preview is, so a
- * long room asks only for the quotes someone scrolls to, and a quote this tab has read shows at once.
+ * can't see it. A quote from someone the reader has blocked collapses to a button that shows it, as
+ * `MessageItem` does, without following the link. It's read once it comes within 200px of the timeline's
+ * view, as a file's preview is, so a long room asks only for the quotes someone scrolls to, and a quote
+ * this tab has read shows at once.
  */
 export function MessageLinkPreview({ roomId, messageId }: { roomId: RoomId; messageId: string }) {
+  const key = keyOf(roomId, messageId);
   const people = useContext(PeopleContext);
-  const [preview, setPreview] = useState<MessagePreview | null | undefined>(() => cached.get(keyOf(roomId, messageId)));
+  const blocking = useContext(BlockingContext);
+  const [preview, setPreview] = useState<MessagePreview | null | undefined>(() => cached.get(key));
+  const [shownFor, setShownFor] = useState<string | null>(null);
   const placeholder = useRef<HTMLSpanElement>(null);
   const near = useNearView(placeholder, preview === undefined);
   useEffect(() => {
-    const known = cached.get(keyOf(roomId, messageId));
+    const known = cached.get(key);
     if (known !== undefined) {
       setPreview(known);
       return;
@@ -103,20 +112,34 @@ export function MessageLinkPreview({ roomId, messageId }: { roomId: RoomId; mess
     return () => {
       cancelled = true;
     };
-  }, [roomId, messageId, near]);
+  }, [key, roomId, messageId, near]);
+  const blocked = preview != null && blocking.blocked.has(preview.author.id);
+  const shownAnyway = shownFor === key;
+  // Blocking them again collapses it again.
+  if (shownAnyway && !blocked) setShownFor(null);
   // Something with a place in the timeline to watch for coming near the view, which shows nothing.
   if (preview === undefined) return <span ref={placeholder} aria-hidden className="block" />;
   if (!preview) return null;
+  if (blocked && !shownAnyway) {
+    return (
+      <button
+        type="button"
+        onClick={() => setShownFor(key)}
+        className={cn(
+          CARD,
+          "cursor-pointer items-center text-start text-[13px] leading-[18px] text-message-muted",
+          "hover:bg-hover focus-visible:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground",
+        )}
+      >
+        <span aria-hidden className="size-9 shrink-0 rounded-[6px] bg-border" />
+        <span>{BLOCKED_MESSAGE}</span>
+      </button>
+    );
+  }
   const listed = people.get(preview.author.id);
   const when = new Date(preview.createdAt);
   return (
-    <PageLink
-      href={permalinkOf({ roomId, id: messageId, parentId: preview.threadParentId })}
-      className={cn(
-        "mt-2 flex w-[min(100%,520px)] max-w-full gap-2 rounded-lg border border-message-border border-s-4 border-s-message-muted bg-background px-2 py-1.5 no-underline",
-        "hover:bg-hover focus-visible:bg-hover",
-      )}
-    >
+    <PageLink href={permalinkOf({ roomId, id: messageId, parentId: preview.threadParentId })} className={cn(CARD, "no-underline hover:bg-hover focus-visible:bg-hover")}>
       <UserAvatar user={{ ...preview.author, avatarUrl: preview.avatarUrl }} square className="size-9" />
       <span className="min-w-0">
         <span className="flex min-w-0 items-baseline gap-2">

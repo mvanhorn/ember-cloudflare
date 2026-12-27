@@ -2,6 +2,7 @@ import type { DirectoryUser, MessagePreview } from "@ember/protocol";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BLOCKED_MESSAGE, BlockingContext } from "@/hooks/use-blocking";
 import { PeopleContext } from "@/hooks/use-directory";
 import { messagePath, threadPath } from "@/hooks/use-route";
 import { dateTimeLabel, timeLabel } from "@/lib/messages";
@@ -344,5 +345,68 @@ describe("Quotes are read for whoever's signed in", () => {
       await fetchMock.mock.results[1]!.value;
     });
     expect(container.querySelector("a")).toBeNull();
+  });
+});
+
+describe("Quotes from someone you've blocked", () => {
+  const blocking = (ids: string[]) => ({ blocked: new Set(ids), setBlocked: vi.fn(async () => true) });
+
+  it("hides a blocked author's text behind a button that reveals it without following the link", async () => {
+    quoted();
+    render(
+      <BlockingContext value={blocking(["ada"])}>
+        <MessageLinkPreview roomId="pond" messageId="m1" />
+      </BlockingContext>,
+    );
+    const reveal = await screen.findByRole("button", { name: BLOCKED_MESSAGE });
+    expect(reveal.closest("a")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("Hello there")).toBeNull();
+    expect(screen.queryByText("Ada")).toBeNull();
+
+    await userEvent.click(reveal);
+    expect(location.pathname).toBe("/");
+    const link = screen.getByRole("link", { name: /Ada/ });
+    expect(link).toHaveTextContent("Hello there");
+    expect(link).toHaveAttribute("href", messagePath("pond", "m1"));
+
+    await userEvent.click(link);
+    expect(location.pathname).toBe(messagePath("pond", "m1"));
+  });
+
+  it("shows an author who is not blocked at once", async () => {
+    quoted();
+    render(
+      <BlockingContext value={blocking(["grace"])}>
+        <MessageLinkPreview roomId="pond" messageId="m1" />
+      </BlockingContext>,
+    );
+    const link = await screen.findByRole("link", { name: /Ada/ });
+    expect(link).toHaveTextContent("Hello there");
+    expect(screen.queryByRole("button", { name: BLOCKED_MESSAGE })).toBeNull();
+  });
+
+  it("collapses again once a revealed author is unblocked and blocked again", async () => {
+    quoted();
+    const { rerender } = render(
+      <BlockingContext value={blocking(["ada"])}>
+        <MessageLinkPreview roomId="pond" messageId="m1" />
+      </BlockingContext>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: BLOCKED_MESSAGE }));
+    expect(screen.getByRole("link", { name: /Ada/ })).toHaveTextContent("Hello there");
+
+    rerender(
+      <BlockingContext value={blocking([])}>
+        <MessageLinkPreview roomId="pond" messageId="m1" />
+      </BlockingContext>,
+    );
+    rerender(
+      <BlockingContext value={blocking(["ada"])}>
+        <MessageLinkPreview roomId="pond" messageId="m1" />
+      </BlockingContext>,
+    );
+    expect(screen.getByRole("button", { name: BLOCKED_MESSAGE })).toBeInTheDocument();
+    expect(screen.queryByText("Hello there")).toBeNull();
   });
 });
